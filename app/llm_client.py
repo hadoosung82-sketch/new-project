@@ -13,36 +13,37 @@ def _resolve_provider() -> str:
     raise RuntimeError("ANTHROPIC_API_KEY 또는 OPENAI_API_KEY 중 하나는 설정되어야 합니다.")
 
 
-def complete_json(system_prompt: str, user_prompt: str) -> dict:
+def complete_json(system_prompt: str, user_prompt: str, max_tokens: int = 2000) -> dict:
     provider = _resolve_provider()
     if provider == "anthropic":
-        text = _complete_anthropic(system_prompt, user_prompt)
+        text = _complete_anthropic(system_prompt, user_prompt, max_tokens)
     elif provider == "openai":
-        text = _complete_openai(system_prompt, user_prompt)
+        text = _complete_openai(system_prompt, user_prompt, max_tokens)
     else:
         raise RuntimeError(f"알 수 없는 LLM_PROVIDER: {provider}")
     return _parse_json(text)
 
 
-def _complete_anthropic(system_prompt: str, user_prompt: str) -> str:
+def _complete_anthropic(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
     import anthropic
 
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     message = client.messages.create(
         model="claude-sonnet-5",
-        max_tokens=2000,
+        max_tokens=max_tokens,
         system=system_prompt,
         messages=[{"role": "user", "content": user_prompt}],
     )
     return "".join(block.text for block in message.content if block.type == "text")
 
 
-def _complete_openai(system_prompt: str, user_prompt: str) -> str:
+def _complete_openai(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
     from openai import OpenAI
 
     client = OpenAI(api_key=OPENAI_API_KEY)
     response = client.chat.completions.create(
         model="gpt-4o-mini",
+        max_tokens=max_tokens,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},

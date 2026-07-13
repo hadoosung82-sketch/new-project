@@ -1,15 +1,19 @@
+import io
 import logging
 import re
 import tempfile
 from pathlib import Path
 
 from telegram import InputMediaPhoto, Update
-from telegram.ext import Application, ContextTypes, MessageHandler, filters
+from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 from .article_extractor import ArticleExtractionError, fetch_article
+from .blog_writer import generate_blog_set
 from .card_renderer import render_slides
 from .config import TELEGRAM_BOT_TOKEN
+from .keyword_analyzer import analyze_keywords, pick_recommended
 from .summarizer import generate_card_news
+from .threads_writer import generate_threads_post
 from .video_renderer import render_video
 
 logging.basicConfig(level=logging.INFO)
@@ -17,15 +21,35 @@ logger = logging.getLogger(__name__)
 
 URL_PATTERN = re.compile(r"https?://\S+")
 
+PLATFORM_LABELS = {
+    "google": "구글 블로거(Blogger) - 애드센스 최적화",
+    "tistory": "티스토리(Tistory) - 애드센스 최적화",
+    "naver": "네이버 블로그 - 애드포스트 최적화",
+}
+
+START_MESSAGE = (
+    "안녕하세요! 두 가지 방식으로 사용할 수 있어요.\n\n"
+    "1) 뉴스 기사 URL을 보내면 → 카드뉴스 이미지 + 영상을 만들어드려요.\n"
+    "2) 키워드 리포트(주제, 관련 사실/수치 등)를 텍스트로 보내면 → "
+    "수익성/관심도를 분석해 가장 유망한 키워드를 고른 뒤 "
+    "구글 블로거용/티스토리용/네이버 블로그용 글 3종과 쓰레드(Threads) 요약 게시글을 만들어드려요."
+)
+
+
+async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.message.reply_text(START_MESSAGE)
+
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     text = update.message.text or ""
     match = URL_PATTERN.search(text)
-    if not match:
-        await update.message.reply_text("뉴스 기사 링크를 보내주세요.")
-        return
+    if match:
+        await handle_url_message(update, match.group(0))
+    else:
+        await handle_keyword_message(update, text)
 
-    url = match.group(0)
+
+async def handle_url_message(update: Update, url: str) -> None:
     status = await update.message.reply_text("기사를 분석하고 카드뉴스를 만들고 있어요...")
 
     try:
@@ -49,11 +73,70 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         await status.delete()
 
 
+def _format_ranking(analysis: dict) -> str:
+    lines = ["📊 키워드 분석 결과\n"]
+    for item in analysis["keywords"]:
+        lines.append(
+            f"• {item['keyword']} — 수익성 {item['profitability_score']}/10, "
+            f"관심도 {item['interest_score']}/10\n  {item['reason']}"
+        )
+    lines.append(f"\n✅ 1순위 추천: {analysis['recommended_keyword']}")
+    lines.append(analysis["recommendation_reason"])
+    return "\n".join(lines)
+
+
+def _format_blog_document(platform: str, data: dict) -> str:
+    label = PLATFORM_LABELS.get(platform, platform)
+    tags = " ".join(data.get("tags", []))
+    return (
+        f"[{label}]\n\n"
+        f"제목: {data['title']}\n\n"
+        f"메타 설명/요약: {data.get('meta_description', '')}\n\n"
+        f"태그: {tags}\n\n"
+        f"{'-' * 40}\n\n"
+        f"{data['body']}"
+    )
+
+
+async def handle_keyword_message(update: Update, raw_text: str) -> None:
+    status = await update.message.reply_text("키워드를 분석하고 있어요...")
+
+    try:
+        analysis = analyze_keywords(raw_text)
+        recommended = pick_recommended(analysis)
+        await update.message.reply_text(_format_ranking(analysis))
+
+        await status.edit_text(f"'{recommended['keyword']}' 블로그 글 3종을 작성하고 있어요...")
+        blog_set = generate_blog_set(recommended, raw_text)
+
+        for platform in ("google", "tistory", "naver"):
+            content = _format_blog_document(platform, blog_set[platform])
+            file_bytes = io.BytesIO(content.encode("utf-8"))
+            await update.message.reply_document(
+                document=file_bytes,
+                filename=f"blog_{platform}.txt",
+                caption=PLATFORM_LABELS[platform],
+            )
+
+        await status.edit_text(f"'{recommended['keyword']}' 쓰레드 요약을 만들고 있어요...")
+        threads_post = generate_threads_post(recommended, blog_set["google"])
+        threads_text = threads_post["body"]
+        hashtags = " ".join(threads_post.get("hashtags", []))
+        await update.message.reply_text(f"🧵 쓰레드 게시글\n\n{threads_text}\n\n{hashtags}")
+
+        await status.edit_text(f"'{recommended['keyword']}' 콘텐츠 생성 완료!")
+    except Exception:
+        logger.exception("키워드 콘텐츠 생성 실패")
+        await update.message.reply_text("콘텐츠를 만드는 중 오류가 발생했어요. 잠시 후 다시 시도해주세요.")
+        await status.delete()
+
+
 def main() -> None:
     if not TELEGRAM_BOT_TOKEN:
         raise RuntimeError("TELEGRAM_BOT_TOKEN 환경 변수가 설정되지 않았습니다.")
 
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
+    app.add_handler(CommandHandler("start", handle_start))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     logger.info("텔레그램 봇 시작")
     app.run_polling()
