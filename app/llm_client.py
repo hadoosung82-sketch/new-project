@@ -57,4 +57,6 @@ def _parse_json(text: str) -> dict:
     end = text.rfind("}")
     if start == -1 or end == -1:
         raise ValueError(f"LLM 응답에서 JSON을 찾을 수 없습니다: {text!r}")
-    return json.loads(text[start : end + 1])
+    # strict=False: LLM output sometimes contains raw newlines/control chars inside
+    # string values instead of escaping them as \n, which json.loads rejects by default.
+    return json.loads(text[start : end + 1], strict=False)
