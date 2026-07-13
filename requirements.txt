@@ -2,6 +2,6 @@ python-telegram-bot==21.6
 trafilatura==1.12.2
 Pillow==10.4.0
 moviepy==2.1.2
-anthropic==0.34.2
-openai==1.51.0
+anthropic==0.116.0
+openai==2.45.0
 python-dotenv==1.0.1
