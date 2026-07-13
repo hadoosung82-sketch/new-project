@@ -1,6 +1,6 @@
 from .llm_client import complete_json
 
-BLOG_MAX_TOKENS = 3200
+BLOG_MAX_TOKENS = 8192
 
 COMMON_RULES = (
     "아래 '확보된 사실'에 없는 가격/수치/통계는 절대로 새로 지어내지 마세요. "
