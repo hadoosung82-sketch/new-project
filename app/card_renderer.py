@@ -5,7 +5,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .config import CARD_FONT_PATH
 
-CANVAS_SIZE = (1080, 1350)
+FEED_CANVAS_SIZE = (1080, 1350)
+SHORTS_CANVAS_SIZE = (1080, 1920)
 BG_COLOR = (24, 24, 27)
 ACCENT_COLOR = (250, 204, 21)
 TEXT_COLOR = (250, 250, 250)
@@ -50,21 +51,23 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, ma
     return lines
 
 
-def _draw_slide(index: int, total: int, heading: str, body: str, is_cover: bool) -> Image.Image:
-    img = Image.new("RGB", CANVAS_SIZE, BG_COLOR)
+def _draw_slide(
+    index: int, total: int, heading: str, body: str, is_cover: bool, canvas_size: tuple[int, int]
+) -> Image.Image:
+    img = Image.new("RGB", canvas_size, BG_COLOR)
     draw = ImageDraw.Draw(img)
-    max_text_width = CANVAS_SIZE[0] - MARGIN * 2
+    max_text_width = canvas_size[0] - MARGIN * 2
 
     heading_font = _font(72 if is_cover else 58)
     body_font = _font(38)
     footer_font = _font(28)
 
-    draw.rectangle([0, 0, 16, CANVAS_SIZE[1]], fill=ACCENT_COLOR)
+    draw.rectangle([0, 0, 16, canvas_size[1]], fill=ACCENT_COLOR)
 
     heading_lines = _wrap(draw, heading, heading_font, max_text_width)
     line_height = 90 if is_cover else 74
     if is_cover:
-        y = CANVAS_SIZE[1] // 2 - (len(heading_lines) * line_height) // 2
+        y = canvas_size[1] // 2 - (len(heading_lines) * line_height) // 2
     else:
         y = MARGIN + 40
     for line in heading_lines:
@@ -80,7 +83,7 @@ def _draw_slide(index: int, total: int, heading: str, body: str, is_cover: bool)
     footer = f"{index}/{total}"
     footer_width = draw.textlength(footer, font=footer_font)
     draw.text(
-        (CANVAS_SIZE[0] - MARGIN - footer_width, CANVAS_SIZE[1] - MARGIN),
+        (canvas_size[0] - MARGIN - footer_width, canvas_size[1] - MARGIN),
         footer,
         font=footer_font,
         fill=MUTED_COLOR,
@@ -88,7 +91,12 @@ def _draw_slide(index: int, total: int, heading: str, body: str, is_cover: bool)
     return img
 
 
-def render_slides(card_data: dict, output_dir: str) -> list[str]:
+def render_slides(
+    card_data: dict,
+    output_dir: str,
+    canvas_size: tuple[int, int] = FEED_CANVAS_SIZE,
+    filename_prefix: str = "slide",
+) -> list[str]:
     os.makedirs(output_dir, exist_ok=True)
     slides = card_data["slides"]
     total = len(slides)
@@ -100,8 +108,9 @@ def render_slides(card_data: dict, output_dir: str) -> list[str]:
             heading=slide.get("heading", ""),
             body=slide.get("body", ""),
             is_cover=(i == 1),
+            canvas_size=canvas_size,
         )
-        path = os.path.join(output_dir, f"slide_{i:02d}.png")
+        path = os.path.join(output_dir, f"{filename_prefix}_{i:02d}.png")
         img.save(path)
         paths.append(path)
     return paths

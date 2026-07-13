@@ -9,7 +9,7 @@ from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandl
 
 from .article_extractor import ArticleExtractionError, fetch_article
 from .blog_writer import generate_blog_set
-from .card_renderer import render_slides
+from .card_renderer import FEED_CANVAS_SIZE, SHORTS_CANVAS_SIZE, render_slides
 from .config import TELEGRAM_BOT_TOKEN
 from .keyword_analyzer import analyze_keywords, pick_recommended
 from .summarizer import generate_card_news
@@ -31,8 +31,11 @@ START_MESSAGE = (
     "안녕하세요! 두 가지 방식으로 사용할 수 있어요.\n\n"
     "1) 뉴스 기사 URL을 보내면 → 카드뉴스 이미지 + 영상을 만들어드려요.\n"
     "2) 키워드 리포트(주제, 관련 사실/수치 등)를 텍스트로 보내면 → "
-    "수익성/관심도를 분석해 가장 유망한 키워드를 고른 뒤 "
-    "구글 블로거용/티스토리용/네이버 블로그용 글 3종과 쓰레드(Threads) 요약 게시글을 만들어드려요."
+    "수익성/관심도를 분석해 가장 유망한 키워드를 고른 뒤 아래를 순서대로 만들어드려요.\n"
+    "  • 구글 블로거용 / 티스토리용 (애드센스 최적화) / 네이버 블로그용 (애드포스트 최적화) 글 3종\n"
+    "  • 블로그 유입용 쓰레드(Threads) 요약 게시글\n"
+    "  • 인스타그램 피드용 카드뉴스 이미지 (4:5)\n"
+    "  • 인스타그램 릴스 / 틱톡 / 유튜브 쇼츠 업로드용 세로 영상 (9:16)"
 )
 
 
@@ -123,6 +126,26 @@ async def handle_keyword_message(update: Update, raw_text: str) -> None:
         threads_text = threads_post["body"]
         hashtags = " ".join(threads_post.get("hashtags", []))
         await update.message.reply_text(f"🧵 쓰레드 게시글\n\n{threads_text}\n\n{hashtags}")
+
+        await status.edit_text(f"'{recommended['keyword']}' 카드뉴스와 쇼츠 영상을 만들고 있어요...")
+        card_data = generate_card_news(blog_set["google"]["title"], blog_set["naver"]["body"])
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            feed_paths = render_slides(card_data, tmp_dir, canvas_size=FEED_CANVAS_SIZE, filename_prefix="feed")
+            shorts_paths = render_slides(
+                card_data, tmp_dir, canvas_size=SHORTS_CANVAS_SIZE, filename_prefix="shorts"
+            )
+            shorts_video_path = render_video(shorts_paths, str(Path(tmp_dir) / "shorts.mp4"))
+
+            feed_media = [InputMediaPhoto(open(path, "rb")) for path in feed_paths]
+            await update.message.reply_media_group(feed_media)
+            await update.message.reply_text("📸 인스타그램 피드용 카드뉴스 (4:5) — 위 이미지를 그대로 캐러셀로 업로드하세요.")
+
+            with open(shorts_video_path, "rb") as video_file:
+                await update.message.reply_video(
+                    video_file,
+                    caption="🎬 인스타그램 릴스 / 틱톡 / 유튜브 쇼츠 업로드용 세로 영상 (9:16)",
+                )
 
         await status.edit_text(f"'{recommended['keyword']}' 콘텐츠 생성 완료!")
     except Exception:
