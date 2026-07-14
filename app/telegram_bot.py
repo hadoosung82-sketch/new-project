@@ -9,6 +9,7 @@ from telegram.ext import Application, ContextTypes, MessageHandler, filters
 from .article_extractor import ArticleExtractionError, fetch_article
 from .card_renderer import render_slides
 from .config import TELEGRAM_BOT_TOKEN
+from .image_generator import generate_thumbnail
 from .summarizer import generate_card_news
 from .video_renderer import render_video
 
@@ -35,6 +36,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         with tempfile.TemporaryDirectory() as tmp_dir:
             slide_paths = render_slides(card_data, tmp_dir)
             video_path = render_video(slide_paths, str(Path(tmp_dir) / "cardnews.mp4"))
+
+            thumbnail = generate_thumbnail(card_data["title"])
+            if thumbnail:
+                await update.message.reply_photo(thumbnail, caption=f"{card_data['title']} (AI 썸네일)")
 
             media = [InputMediaPhoto(open(path, "rb")) for path in slide_paths]
             await update.message.reply_media_group(media)
